@@ -121,6 +121,14 @@ export function AccessPanel({
           it.
         </span>
       </div>
+      {rows.length === 0 ? (
+        <p className={`text-sm ${MUTED}`}>
+          Nothing recorded for {selected.agent_name || selected.agent_id} in the
+          hour this summary covers. A connected machine sends a summary 2
+          minutes after it starts, then every 10 minutes; this one may predate
+          what the agent has done since.
+        </p>
+      ) : null}
       {(["file", "network", "service", "command"] as const).map((cat) => {
         const rs = rows.filter((r) => r.category === cat);
         if (!rs.length) return null;
@@ -186,9 +194,11 @@ export function AccessPanel({
           </section>
         );
       })}
-      <p className={`text-xs ${MUTED}`}>
-        Right-click a row to block it for this agent or for every agent.
-      </p>
+      {rows.length > 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          Right-click a row to block it for this agent or for every agent.
+        </p>
+      ) : null}
       <ContextMenu menu={menu} onClose={closeMenu} />
       <BlockDialog pending={pending} onClose={() => setPending(null)} />
     </div>
