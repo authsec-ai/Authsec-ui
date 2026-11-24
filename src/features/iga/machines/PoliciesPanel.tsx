@@ -27,7 +27,12 @@ import { ConnPill } from "@/features/iga/connections/ConnPill";
 import { agoText } from "@/features/iga/shared/labels";
 
 import { MUTED } from "./MachineParts";
-import { machineAgentId, policyProblem, starterPolicy } from "./machinesModel";
+import {
+  machineAgentId,
+  modelApiWarning,
+  policyProblem,
+  starterPolicy,
+} from "./machinesModel";
 
 const modeOf = (doc: string) => /^mode:\s*(\S+)/m.exec(doc)?.[1] ?? "";
 
@@ -126,6 +131,8 @@ function PolicyEditor({
   const base = latest?.version ?? 0;
   const dirty = doc !== (latest?.document ?? "");
   const problem = policyProblem(agent, doc);
+  // Saving stays possible: blocking the model API can be intended.
+  const warning = problem ? null : modelApiWarning(agent, doc);
 
   useEffect(() => setError(null), [doc]);
 
@@ -219,6 +226,11 @@ function PolicyEditor({
           <span className="text-xs text-(--color-warning-text)">{problem}</span>
         ) : null}
       </div>
+      {warning ? (
+        <p role="alert" className="text-xs text-(--color-warning-text)">
+          {warning}
+        </p>
+      ) : null}
       {error ? (
         <p className="text-xs text-(--color-danger-text)">{error}</p>
       ) : null}

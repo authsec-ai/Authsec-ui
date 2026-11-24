@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 
-import { blockSentence } from "./machinesModel";
+import { blockSentence, blockWarning } from "./machinesModel";
 import type { MenuState } from "./menu";
 
 export const MUTED = "text-(--color-text-muted)";
@@ -181,6 +181,7 @@ export function BlockDialog({
 }) {
   const [block, state] = useBlockAgentKitResourceMutation();
   const [error, setError] = useState<string | null>(null);
+  const warning = pending ? blockWarning(pending.agent, pending.block) : null;
   const confirm = async () => {
     if (!pending) return;
     setError(null);
@@ -225,6 +226,11 @@ export function BlockDialog({
           agent without its own policy starts from a copy of the default one).
           Every connected machine applies it within a minute.
         </p>
+        {warning ? (
+          <p role="alert" className="text-sm text-(--color-warning-text)">
+            {warning}
+          </p>
+        ) : null}
         {error ? (
           <p className="text-xs text-(--color-danger-text)">{error}</p>
         ) : null}
@@ -237,7 +243,7 @@ export function BlockDialog({
             onClick={() => void confirm()}
             disabled={state.isLoading}
           >
-            {state.isLoading ? "Blocking…" : "Block"}
+            {state.isLoading ? "Blocking…" : warning ? "Block anyway" : "Block"}
           </Button>
         </DialogFooter>
       </DialogContent>

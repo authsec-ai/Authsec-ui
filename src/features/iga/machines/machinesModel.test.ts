@@ -6,6 +6,8 @@ import type { DiscoveredAgent, DiscoverySource } from "@/app/api/discoveryApi";
 import {
   accessRows,
   blockSentence,
+  blockWarning,
+  modelApiWarning,
   complianceTags,
   connectedMachine,
   eventTarget,
@@ -229,5 +231,106 @@ describe("tags and addresses", () => {
     expect(
       eventTarget(ev({ record: { dst: { ip: "2600:1901::1", port: 443 } } })),
     ).toBe("[2600:1901::1]:443");
+  });
+});
+
+describe("model API warnings", () => {
+  const policy = (agent: string, mode: string, network: string) =>
+    `apiVersion: authsec.ai/v1\nkind: AgentPolicy\nagent:\n  id: "${agent}"\nmode: ${mode}\nnetwork:\n${network}commands:\n  default: allow\nmcp_servers:\n  default: allow\n`;
+
+  it("warns for the policy that took Codex offline", () => {
+    const doc = policy(
+      "codex",
+      "enforce",
+      "  default: allow\n  deny:\n    - {host: chatgpt.com, port: 443}\n    - {host: ab.chatgpt.com, port: 443}\n",
+    );
+    expect(modelApiWarning("codex", doc)).toBe(
+      "This blocks part of codex's model API (chatgpt.com). codex may lose its connection to its model.",
+    );
+  });
+
+  it("reads block-style rules, wildcards and default deny", () => {
+    expect(
+      modelApiWarning(
+        "claude-code",
+        policy(
+          "claude-code",
+          "enforce",
+          '  default: allow\n  deny:\n    - host: "*.anthropic.com"\n      port: 443\n',
+        ),
+      ),
+    ).toMatch(/will stop working/);
+    expect(
+      modelApiWarning(
+        "claude-code",
+        policy(
+          "claude-code",
+          "enforce",
+          "  default: deny\n  allow:\n    - {host: github.com}\n",
+        ),
+      ),
+    ).toMatch(/api\.anthropic\.com/);
+    expect(
+      modelApiWarning(
+        "claude-code",
+        policy(
+          "claude-code",
+          "enforce",
+          "  default: deny\n  allow:\n    - {host: api.anthropic.com, port: 443}\n",
+        ),
+      ),
+    ).toBeNull();
+  });
+
+  it("stays quiet where nothing breaks", () => {
+    const deny = "  default: allow\n  deny:\n    - {host: chatgpt.com}\n";
+    expect(
+      modelApiWarning("codex", policy("codex", "monitor", deny)),
+    ).toBeNull();
+    expect(
+      modelApiWarning("my-agent", policy("my-agent", "enforce", deny)),
+    ).toBeNull();
+    expect(
+      modelApiWarning(
+        "codex",
+        policy(
+          "codex",
+          "enforce",
+          "  default: allow\n  deny:\n    - {host: chatgpt.com, port: 8443}\n",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      modelApiWarning(
+        "codex",
+        policy("codex", "enforce", "  default: allow\n  deny: []\n"),
+      ),
+    ).toBeNull();
+  });
+
+  it("covers the default policy", () => {
+    expect(
+      modelApiWarning(
+        "*",
+        policy(
+          "*",
+          "enforce",
+          "  default: allow\n  deny: [{host: api.anthropic.com}]\n",
+        ),
+      ),
+    ).toMatch(/Agents without their own policy/);
+  });
+
+  it("warns before blocking an agent's model host", () => {
+    expect(
+      blockWarning("codex", { type: "host", value: "chatgpt.com", port: 443 }),
+    ).toMatch(/^chatgpt\.com is codex's model API/);
+    expect(
+      blockWarning("*", { type: "host", value: "api.anthropic.com" }),
+    ).toMatch(/claude-code, claude-desktop/);
+    expect(
+      blockWarning("codex", { type: "host", value: "example.com" }),
+    ).toBeNull();
+    expect(blockWarning("codex", { type: "path", value: "/etc" })).toBeNull();
   });
 });

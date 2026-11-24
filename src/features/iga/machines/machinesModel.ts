@@ -368,3 +368,164 @@ export function policyProblem(agent: string, doc: string): string | null {
     return "mode must be monitor or enforce.";
   return null;
 }
+
+/* ------------------------------- model APIs ------------------------------- */
+
+/**
+ * The model APIs known agents need, as authsec-cli knows them
+ * (internal/policy ModelHosts). An agent whose model API is blocked stops
+ * working, so the console warns before such a policy or block is saved.
+ */
+export const MODEL_HOSTS: Record<string, string[]> = {
+  "claude-code": ["api.anthropic.com"],
+  "claude-desktop": ["api.anthropic.com", "claude.ai"],
+  codex: ["api.openai.com", "chatgpt.com"],
+  "gemini-cli": [
+    "generativelanguage.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+  ],
+  copilot: [
+    "api.githubcopilot.com",
+    "api.individual.githubcopilot.com",
+    "api.business.githubcopilot.com",
+    "api.enterprise.githubcopilot.com",
+  ],
+  vscode: [
+    "api.githubcopilot.com",
+    "api.individual.githubcopilot.com",
+    "api.business.githubcopilot.com",
+    "api.enterprise.githubcopilot.com",
+  ],
+  cursor: ["api2.cursor.sh"],
+  "cursor-agent": ["api2.cursor.sh"],
+  windsurf: ["server.codeium.com"],
+};
+
+/** The model hosts an agent needs; for the default policy ("*"), every known agent's. */
+function modelHostsOf(agent: string): string[] {
+  if (agent !== "*") return MODEL_HOSTS[agent] ?? [];
+  return [...new Set(Object.values(MODEL_HOSTS).flat())].sort();
+}
+
+export interface NetRule {
+  host?: string;
+  port?: number;
+}
+
+export interface NetworkSection {
+  default?: string;
+  allow: NetRule[];
+  deny: NetRule[];
+}
+
+function ruleOf(text: string): NetRule {
+  const host = /host:\s*["']?([^"',}\s]+)/.exec(text)?.[1];
+  const port = /port:\s*(\d+)/.exec(text)?.[1];
+  return { host: host?.toLowerCase(), port: port ? Number(port) : undefined };
+}
+
+/**
+ * The network section of a policy document: its default and its host rules.
+ * Reads the block and flow forms the console and authsec-cli write; it only
+ * feeds warnings, so anything it cannot read is left out, never guessed.
+ */
+export function parseNetwork(doc: string): NetworkSection {
+  const out: NetworkSection = { allow: [], deny: [] };
+  const lines = doc.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^network:/.test(l));
+  if (start < 0) return out;
+  const inline = /^network:\s*(\{.*\})\s*$/.exec(lines[start]);
+  if (inline) {
+    out.default = /default:\s*["']?(\w+)/.exec(inline[1])?.[1];
+    return out;
+  }
+  let list: "allow" | "deny" | null = null;
+  let item: string[] = [];
+  const flush = () => {
+    if (list && item.length) out[list].push(ruleOf(item.join(" ")));
+    item = [];
+  };
+  let keyIndent = -1;
+  for (const raw of lines.slice(start + 1)) {
+    if (/^\S/.test(raw)) break; // the next top-level key
+    const line = raw.replace(/\s+#.*$/, "");
+    if (!line.trim()) continue;
+    const indent = line.length - line.trimStart().length;
+    if (keyIndent < 0) keyIndent = indent;
+    const key = /^(default|allow|deny):\s*(.*)$/.exec(line.trim());
+    if (indent === keyIndent && key) {
+      flush();
+      list = null;
+      if (key[1] === "default") {
+        out.default = key[2].replace(/["']/g, "").trim() || undefined;
+      } else {
+        list = key[1] as "allow" | "deny";
+        // An inline list: [] or [{host: a}, {host: b}].
+        for (const m of key[2].matchAll(/\{[^}]*\}/g))
+          out[list].push(ruleOf(m[0]));
+      }
+      continue;
+    }
+    if (!list) continue;
+    if (/^-\s*/.test(line.trim())) {
+      flush();
+      item.push(line.trim().replace(/^-\s*/, ""));
+    } else {
+      item.push(line.trim());
+    }
+  }
+  flush();
+  return out;
+}
+
+/** A host rule ("api.example.com" or "*.example.com") covers the host. */
+function hostMatches(rule: string, host: string): boolean {
+  const r = rule.toLowerCase();
+  return r === host || (r.startsWith("*.") && host.endsWith(r.slice(1)));
+}
+
+/** Does the network section let the host through on 443? */
+function letsThrough(net: NetworkSection, host: string): boolean {
+  const hit = (r: NetRule) =>
+    !!r.host && hostMatches(r.host, host) && (!r.port || r.port === 443);
+  if (net.deny.some(hit)) return false;
+  if (net.default === "deny") return net.allow.some(hit);
+  return true;
+}
+
+/**
+ * Warns when an enforced policy blocks the agent's own model API: the agent
+ * then loses its connection to its model and stops working. Null otherwise.
+ */
+export function modelApiWarning(agent: string, doc: string): string | null {
+  if (/^mode:\s*(\S+)\s*$/m.exec(doc)?.[1] !== "enforce") return null;
+  const hosts = modelHostsOf(agent);
+  if (!hosts.length) return null;
+  const net = parseNetwork(doc);
+  const blocked = hosts.filter((h) => !letsThrough(net, h));
+  if (!blocked.length) return null;
+  const list = blocked.join(", ");
+  if (agent === "*")
+    return `This blocks model APIs that agents need (${list}). Agents without their own policy will lose their connection to their model.`;
+  if (blocked.length === hosts.length)
+    return `This blocks ${agent}'s model API (${list}). ${agent} will stop working.`;
+  return `This blocks part of ${agent}'s model API (${list}). ${agent} may lose its connection to its model.`;
+}
+
+/** Warns when a block would cut an agent off from its own model API. */
+export function blockWarning(
+  agent: string,
+  block: BlockRequest,
+): string | null {
+  if (block.type !== "host" || (block.port && block.port !== 443)) return null;
+  const value = block.value.toLowerCase();
+  const hit = modelHostsOf(agent).filter((h) => hostMatches(value, h));
+  if (!hit.length) return null;
+  if (agent === "*") {
+    const agents = Object.keys(MODEL_HOSTS).filter((a) =>
+      MODEL_HOSTS[a].some((h) => hostMatches(value, h)),
+    );
+    return `${block.value} is the model API of ${agents.join(", ")}. Blocking it for every agent cuts those agents off from their model.`;
+  }
+  return `${block.value} is ${agent}'s model API. Blocking it cuts ${agent} off from its model, and it stops working.`;
+}
