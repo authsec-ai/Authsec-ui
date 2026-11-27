@@ -12,6 +12,8 @@ import {
   eventTitle,
   machineAgentId,
   machineNameProblem,
+  machineSandboxes,
+  runningText,
   machineSetupCommands,
   policyProblem,
   quarantineState,
@@ -229,5 +231,68 @@ describe("tags and addresses", () => {
     expect(
       eventTarget(ev({ record: { dst: { ip: "2600:1901::1", port: 443 } } })),
     ).toBe("[2600:1901::1]:443");
+  });
+});
+
+describe("sandboxed agents", () => {
+  const agent = (machine: Record<string, unknown>, status = "running") =>
+    ({
+      runtime_status: status,
+      metadata: { machine },
+    }) as unknown as DiscoveredAgent;
+  const box = (name: string) => ({
+    name,
+    runtime: "openshell",
+    image: "authsec/openshell-agents",
+    mode: "enforce",
+    started: "2026-11-27T08:00:00Z",
+  });
+
+  it("reads the sandboxes a machine reports, and nothing else", () => {
+    expect(
+      machineSandboxes(
+        agent({
+          sandboxes: [box("authsec-codex-4vj4"), { image: "no name" }, null],
+        }),
+      ),
+    ).toEqual([box("authsec-codex-4vj4")]);
+    expect(machineSandboxes(agent({ sandboxes: "nope" }))).toEqual([]);
+    expect(machineSandboxes(agent({}))).toEqual([]);
+  });
+
+  it("says where an agent runs", () => {
+    expect(runningText(agent({ instances: 2 }))).toBe("2 instances");
+    expect(runningText(agent({ instances: 0 }))).toBe("1 instance");
+    expect(runningText(agent({ instances: 0, sandboxes: [box("a")] }))).toBe(
+      "In an OpenShell sandbox",
+    );
+    expect(
+      runningText(agent({ instances: 0, sandboxes: [box("a"), box("b")] })),
+    ).toBe("In 2 OpenShell sandboxes");
+    expect(runningText(agent({ instances: 1, sandboxes: [box("a")] }))).toBe(
+      "1 instance · 1 in an OpenShell sandbox",
+    );
+    expect(runningText(agent({ instances: 0 }, "stopped"))).toBe("stopped");
+  });
+
+  it("names sandbox records in the logs", () => {
+    const ev = (action: string, source?: string, enforced = true) =>
+      ({
+        type: "decision",
+        kind: action === "deny" ? "network" : "agent",
+        action,
+        enforced,
+        record: { source },
+      }) as unknown as AgentKitEvent;
+    expect(eventTitle(ev("deny", "openshell"))).toBe(
+      "Blocked network in OpenShell sandbox",
+    );
+    expect(eventTitle(ev("deny"))).toBe("Blocked network");
+    expect(eventTitle(ev("sandbox", "openshell"))).toBe(
+      "Started in OpenShell sandbox",
+    );
+    expect(eventTitle(ev("sandbox_end", "openshell"))).toBe(
+      "OpenShell sandbox ended",
+    );
   });
 });

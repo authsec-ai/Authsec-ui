@@ -45,8 +45,9 @@ import { ContextMenu, MUTED, RowMenuButton } from "./MachineParts";
 import { menuAt, type MenuItem, type MenuState } from "./menu";
 import {
   machineAgentId,
-  machineInstances,
+  machineSandboxes,
   machineUsers,
+  runningText,
   quarantineState,
 } from "./machinesModel";
 
@@ -170,9 +171,18 @@ export function AgentsPanel({
                   <TableCell>{machineName(a.discovery_source_id)}</TableCell>
                 ) : null}
                 <TableCell>
-                  {a.runtime_status === "running"
-                    ? `${machineInstances(a) || 1} instance${machineInstances(a) === 1 ? "" : "s"}`
-                    : a.runtime_status}
+                  <div>{runningText(a)}</div>
+                  {machineSandboxes(a).map((b) => (
+                    <div
+                      key={b.name}
+                      className={`text-xs ${MUTED}`}
+                      title={b.image ? `Image ${b.image}` : undefined}
+                    >
+                      <span className="font-mono">{b.name}</span>
+                      {b.mode ? ` · ${b.mode}` : ""}
+                      {b.started ? ` · since ${agoText(b.started)}` : ""}
+                    </div>
+                  ))}
                 </TableCell>
                 <TableCell className="text-xs">
                   {machineUsers(a).join(", ")}

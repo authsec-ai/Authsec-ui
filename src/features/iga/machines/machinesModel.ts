@@ -72,6 +72,55 @@ export function machineAgentId(a: DiscoveredAgent): string {
   return typeof m.agent_id === "string" ? m.agent_id : "";
 }
 
+/** A sandbox an agent runs in, started by `authsec-cli run --sandbox openshell`. */
+export interface MachineSandbox {
+  name: string;
+  runtime: string;
+  image?: string;
+  mode?: string;
+  started?: string;
+}
+
+/** The sandboxes the machine reports for an agent (metadata.machine.sandboxes). */
+export function machineSandboxes(a: DiscoveredAgent): MachineSandbox[] {
+  const m = (a.metadata?.machine ?? {}) as { sandboxes?: unknown };
+  if (!Array.isArray(m.sandboxes)) return [];
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  return m.sandboxes.flatMap((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const name = str(o.name);
+    return name
+      ? [
+          {
+            name,
+            runtime: str(o.runtime) ?? "openshell",
+            image: str(o.image),
+            mode: str(o.mode),
+            started: str(o.started),
+          },
+        ]
+      : [];
+  });
+}
+
+const RUNTIME_WORD: Record<string, string> = { openshell: "OpenShell" };
+
+/** "1 instance", "2 instances · 1 in an OpenShell sandbox", "In 2 OpenShell sandboxes". */
+export function runningText(a: DiscoveredAgent): string {
+  if (a.runtime_status !== "running") return a.runtime_status;
+  const n = machineInstances(a);
+  const boxes = machineSandboxes(a);
+  const instances = `${n || 1} instance${(n || 1) === 1 ? "" : "s"}`;
+  if (!boxes.length) return instances;
+  const word = RUNTIME_WORD[boxes[0].runtime] ?? boxes[0].runtime;
+  const inBoxes =
+    boxes.length === 1
+      ? `in an ${word} sandbox`
+      : `in ${boxes.length} ${word} sandboxes`;
+  if (!n) return inBoxes.charAt(0).toUpperCase() + inBoxes.slice(1);
+  return `${instances} · ${boxes.length === 1 ? "1" : "all"} ${inBoxes}`;
+}
+
 export function machineInstances(a: DiscoveredAgent): number {
   const m = (a.metadata?.machine ?? {}) as { instances?: unknown };
   return typeof m.instances === "number" ? m.instances : 0;
@@ -184,9 +233,17 @@ export function eventTitle(e: AgentKitEvent): string {
   switch (e.type) {
     case "decision": {
       const what = e.kind && e.kind !== "agent" ? ` ${e.kind}` : "";
+      const box =
+        e.record?.source === "openshell" ? " in OpenShell sandbox" : "";
       switch (e.action) {
         case "deny":
-          return e.enforced ? `Blocked${what}` : `Would block${what}`;
+          return e.enforced
+            ? `Blocked${what}${box}`
+            : `Would block${what}${box}`;
+        case "sandbox":
+          return "Started in OpenShell sandbox";
+        case "sandbox_end":
+          return "OpenShell sandbox ended";
         case "kill":
           return `Stopped${what}`;
         case "quarantine":
