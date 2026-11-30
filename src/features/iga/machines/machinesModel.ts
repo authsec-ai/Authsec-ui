@@ -425,3 +425,50 @@ export function policyProblem(agent: string, doc: string): string | null {
     return "mode must be monitor or enforce.";
   return null;
 }
+
+/* ------------------------------ credentials ------------------------------ */
+
+/** "15 min", "1 h", "90 s". */
+export function lifetimeWord(seconds: number): string {
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+/** Which machines a grant applies to, from this machine's page. */
+export function grantMachineWord(
+  g: { discovery_source_id?: string | null; machine_name?: string },
+  sourceId: string,
+): string {
+  if (!g.discovery_source_id) return "Every machine";
+  if (g.discovery_source_id === sourceId) return "This machine";
+  return g.machine_name || "Another machine";
+}
+
+export interface GrantForm {
+  agentId: string;
+  localUser: string;
+  resourceServerId: string;
+  clientId: string;
+  scopes: string[];
+  onBehalfOf: string;
+  maxTTLSeconds: number;
+}
+
+const LOCAL_USER = /^[a-z_][a-z0-9_.-]{0,31}$/;
+const AGENT_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+
+/** What is missing or wrong in a grant form, or null when it can be saved. */
+export function grantFormProblem(f: GrantForm): string | null {
+  if (!AGENT_ID.test(f.agentId)) return "Choose the agent.";
+  if (!LOCAL_USER.test(f.localUser) || f.localUser === "root")
+    return "Name the machine account the agent runs as (not root).";
+  if (!f.resourceServerId) return "Choose the resource server.";
+  if (!f.clientId)
+    return "Choose the agent client the token names (claim the agent and register it with this resource server first).";
+  if (!f.scopes.length) return "Choose at least one scope.";
+  if (!f.onBehalfOf) return "Choose who the agent acts for.";
+  if (f.maxTTLSeconds < 60 || f.maxTTLSeconds > 3600)
+    return "The token lifetime is between 1 minute and 1 hour.";
+  return null;
+}

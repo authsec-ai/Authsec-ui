@@ -74,6 +74,7 @@ export const baseApi = createApi({
   tagTypes: [
     "AgentKitEvent",
     "AgentKitPolicy",
+    "AgentKitCredentialGrant",
     "Auth",
     "AdminAuth",
     "MFAAuth",

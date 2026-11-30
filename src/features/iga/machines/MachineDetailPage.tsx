@@ -17,6 +17,7 @@ import { agoText } from "@/features/iga/shared/labels";
 
 import { AccessPanel } from "./AccessPanel";
 import { AgentsPanel } from "./AgentsPanel";
+import { CredentialsPanel } from "./CredentialsPanel";
 import { EnforcementPanel } from "./EnforcementPanel";
 import { LogsPanel } from "./LogsPanel";
 import { MUTED } from "./MachineParts";
@@ -30,6 +31,7 @@ const TABS = [
   { key: "policies", label: "Policies" },
   { key: "logs", label: "Logs" },
   { key: "enforcement", label: "Enforcement and SIEM" },
+  { key: "credentials", label: "Credentials" },
 ] as const;
 
 export default function MachineDetailPage({ id }: { id: string }) {
@@ -127,6 +129,7 @@ export default function MachineDetailPage({ id }: { id: string }) {
         />
       ) : null}
       {tab === "enforcement" ? <EnforcementPanel source={m} /> : null}
+      {tab === "credentials" ? <CredentialsPanel source={m} /> : null}
     </ConsolePage>
   );
 }

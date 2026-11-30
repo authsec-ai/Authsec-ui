@@ -147,6 +147,46 @@ export interface BlockResult {
   enforced: boolean;
 }
 
+/**
+ * A standing grant: the agent, on one machine or every machine, running as
+ * this machine account, gets short-lived AuthSec tokens for the resource
+ * server, acting as the agent client, on behalf of the user (migration 164).
+ */
+export interface CredentialGrant {
+  id: string;
+  agent_id: string;
+  discovery_source_id?: string | null;
+  client_id: string;
+  resource_server_id: string;
+  scopes: string[];
+  on_behalf_of: string;
+  local_user: string;
+  max_ttl_seconds: number;
+  comment: string;
+  created_by: string;
+  created_at: string;
+  revoked_at?: string | null;
+  machine_name?: string;
+  client_name: string;
+  client_identifier: string;
+  resource_name: string;
+  resource_uri: string;
+  on_behalf_of_email: string;
+  live_tokens: number;
+}
+
+export interface CreateCredentialGrant {
+  agent_id: string;
+  discovery_source_id?: string | null;
+  client_id: string;
+  resource_server_id: string;
+  scopes: string[];
+  on_behalf_of: string;
+  local_user: string;
+  max_ttl_seconds: number;
+  comment?: string;
+}
+
 export const agentkitApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     listAgentKitEvents: builder.query<
@@ -248,10 +288,48 @@ export const agentkitApi = baseApi.injectEndpoints({
         { type: "AgentKitPolicy", id: agent },
       ],
     }),
+
+    listCredentialGrants: builder.query<
+      { grants: CredentialGrant[]; tokens_available: boolean },
+      { discovery_source_id?: string; include_revoked?: boolean }
+    >({
+      query: ({ discovery_source_id, include_revoked }) => ({
+        url: "/authsec/discovery/agentkit/credential-grants",
+        params: {
+          ...(discovery_source_id ? { discovery_source_id } : {}),
+          ...(include_revoked ? { include_revoked: "true" } : {}),
+        },
+      }),
+      providesTags: ["AgentKitCredentialGrant"],
+    }),
+    createCredentialGrant: builder.mutation<
+      { grant: CredentialGrant },
+      CreateCredentialGrant
+    >({
+      query: (body) => ({
+        url: "/authsec/discovery/agentkit/credential-grants",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["AgentKitCredentialGrant"],
+    }),
+    revokeCredentialGrant: builder.mutation<
+      { revoked: boolean; tokens_revoked: number },
+      string
+    >({
+      query: (id) => ({
+        url: `/authsec/discovery/agentkit/credential-grants/${encodeURIComponent(id)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["AgentKitCredentialGrant"],
+    }),
   }),
 });
 
 export const {
+  useListCredentialGrantsQuery,
+  useCreateCredentialGrantMutation,
+  useRevokeCredentialGrantMutation,
   useListAgentKitEventsQuery,
   useListAgentKitAccessQuery,
   useListAgentKitPoliciesQuery,

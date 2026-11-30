@@ -12,6 +12,10 @@ import {
   eventTitle,
   machineAgentId,
   machineNameProblem,
+  grantFormProblem,
+  grantMachineWord,
+  lifetimeWord,
+  type GrantForm,
   machineSandboxes,
   runningText,
   machineSetupCommands,
@@ -294,5 +298,50 @@ describe("sandboxed agents", () => {
     expect(eventTitle(ev("sandbox_end", "openshell"))).toBe(
       "OpenShell sandbox ended",
     );
+  });
+});
+
+describe("credential grants", () => {
+  const form: GrantForm = {
+    agentId: "codex",
+    localUser: "sauron",
+    resourceServerId: "rs",
+    clientId: "c",
+    scopes: ["flights:read"],
+    onBehalfOf: "u",
+    maxTTLSeconds: 900,
+  };
+  it("checks a grant before it is saved", () => {
+    expect(grantFormProblem(form)).toBeNull();
+    expect(grantFormProblem({ ...form, localUser: "root" })).toMatch(
+      /not root/,
+    );
+    expect(grantFormProblem({ ...form, localUser: "Sauron Smith" })).toMatch(
+      /machine account/,
+    );
+    expect(grantFormProblem({ ...form, clientId: "" })).toMatch(
+      /claim the agent/,
+    );
+    expect(grantFormProblem({ ...form, scopes: [] })).toMatch(/scope/);
+    expect(grantFormProblem({ ...form, maxTTLSeconds: 7200 })).toMatch(
+      /1 hour/,
+    );
+  });
+  it("says where a grant applies and how long a token lasts", () => {
+    expect(grantMachineWord({ discovery_source_id: null }, "m1")).toBe(
+      "Every machine",
+    );
+    expect(grantMachineWord({ discovery_source_id: "m1" }, "m1")).toBe(
+      "This machine",
+    );
+    expect(
+      grantMachineWord(
+        { discovery_source_id: "m2", machine_name: "build-01" },
+        "m1",
+      ),
+    ).toBe("build-01");
+    expect(lifetimeWord(900)).toBe("15 min");
+    expect(lifetimeWord(3600)).toBe("1 h");
+    expect(lifetimeWord(90)).toBe("90 s");
   });
 });
